@@ -4,6 +4,7 @@ import numpy as np
 from binance_futures_strategy.portfolio import (
     apply_adaptive_asset_weights,
     apply_correlation_exposure_cap,
+    apply_cross_sectional_neutralization,
     apply_drawdown_guard,
     apply_entry_session_filter,
     apply_loss_streak_cooldown,
@@ -203,3 +204,46 @@ def test_adaptive_weights_no_look_ahead():
         f"look-ahead suspected: pre-shock scale {pre_shock_scale:.3f} "
         f"not clearly above post-shock mean {post_shock_mean:.3f}"
     )
+
+
+def test_cross_sectional_neutralization_is_dollar_neutral() -> None:
+    idx = pd.date_range("2024-01-01", periods=3, freq="h", tz="UTC")
+    # Rows with a clear cross-sectional ranking; demeaning must zero the row sum
+    # and equalize long vs short gross.
+    positions = pd.DataFrame(
+        {
+            "BTCUSDT": [1.0, 0.8, 0.2],
+            "ETHUSDT": [0.5, 0.4, 0.1],
+            "SOLUSDT": [0.0, -0.2, -0.6],
+        },
+        index=idx,
+    )
+    neutral = apply_cross_sectional_neutralization(positions, max_gross_exposure=1.5)
+    # Dollar-neutral: each row sums to ~0.
+    assert neutral.sum(axis=1).abs().max() < 1e-12
+    # Long gross == short gross per active row, and total gross tracks the cap.
+    longs = neutral.clip(lower=0.0).sum(axis=1)
+    shorts = (-neutral.clip(upper=0.0)).sum(axis=1)
+    active = neutral.abs().sum(axis=1) > 1e-12
+    assert (longs[active] - shorts[active]).abs().max() < 1e-12
+    assert (neutral.abs().sum(axis=1)[active] - 1.5).abs().max() < 1e-9
+
+
+def test_cross_sectional_neutralization_reverse_flips_sign() -> None:
+    idx = pd.date_range("2024-01-01", periods=2, freq="h", tz="UTC")
+    positions = pd.DataFrame(
+        {"BTCUSDT": [1.0, 0.6], "ETHUSDT": [0.2, 0.5], "SOLUSDT": [-0.4, -0.3]},
+        index=idx,
+    )
+    fwd = apply_cross_sectional_neutralization(positions, max_gross_exposure=1.5, reverse=False)
+    rev = apply_cross_sectional_neutralization(positions, max_gross_exposure=1.5, reverse=True)
+    # Reverse is the exact negation of forward (long the losers, short the winners).
+    assert ((fwd + rev).abs().to_numpy() < 1e-12).all()
+
+
+def test_cross_sectional_neutralization_single_asset_flattens() -> None:
+    idx = pd.date_range("2024-01-01", periods=3, freq="h", tz="UTC")
+    positions = pd.DataFrame({"BTCUSDT": [1.0, -0.5, 0.7]}, index=idx)
+    neutral = apply_cross_sectional_neutralization(positions, max_gross_exposure=1.5)
+    # No cross-section with one asset -> flat (nothing to spread against).
+    assert neutral["BTCUSDT"].abs().max() < 1e-12

@@ -136,6 +136,19 @@ class BacktestConfig:
     # orientation showing positive Sharpe both in-sample AND out-of-sample across
     # the 4-major 1h dataset (phase-C walk-forward diagnostics, 2026-07-09).
     long_only: bool = False
+    # When True, the per-asset book is demeaned across assets each bar into a
+    # dollar-neutral long/short spread (long the highest composite-score names,
+    # short the lowest) instead of clipping shorts. Mutually exclusive with
+    # long_only in practice; market_neutral takes precedence when both are set.
+    # Removes the directional exposure that made long_only fail OOS in the
+    # 2025-2026 bear/chop windows (2026-07-09 diagnostics).
+    market_neutral: bool = False
+    # When True (only meaningful with market_neutral), the neutral book is negated:
+    # long the lowest composite-score names, short the highest. This is the
+    # cross-sectional mean-reversion orientation — short-horizon crypto rank
+    # "winners" tend to revert, so the naive long-top/short-bottom spread is
+    # inverted. Kept behind a flag; validated by walk-forward, not full-sample.
+    market_neutral_reverse: bool = False
     experimental_factors: tuple[str, ...] = DEFAULT_EXPERIMENTAL_FACTORS
     cache_dir: Path = field(default_factory=lambda: Path("data/cache"))
     results_dir: Path = field(default_factory=lambda: Path("data/results"))

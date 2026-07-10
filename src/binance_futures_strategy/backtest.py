@@ -11,6 +11,7 @@ from .portfolio import (
     apply_adaptive_asset_weights,
     apply_atr_trailing_stop,
     apply_correlation_exposure_cap,
+    apply_cross_sectional_neutralization,
     apply_cross_sectional_weight_adjustment,
     apply_drawdown_guard,
     apply_entry_session_filter,
@@ -296,10 +297,10 @@ class BacktestEngine:
                 )
             )
 
-        # Long-only gate: clip all shorts to flat (long-or-flat orientation).
-        # Validated as the only approach with positive Sharpe both in-sample and
-        # out-of-sample on the 4-major 1h dataset (phase-C diagnostics 2026-07-09).
-        if self.config.long_only:
+        # Orientation gate. market_neutral takes precedence and is applied later
+        # (after adaptive weighting) as the final orientation step so the book is
+        # guaranteed dollar-neutral. long_only clips shorts to flat here.
+        if self.config.long_only and not self.config.market_neutral:
             per_asset_position = per_asset_position.clip(lower=0.0)
 
         # Adaptive per-asset risk budgeting: de-weight an asset that is in its own
@@ -318,6 +319,18 @@ class BacktestEngine:
                 window=self.config.adaptive_asset_weight_window,
                 floor=self.config.adaptive_asset_weight_floor,
                 sharpe_cap=self.config.adaptive_asset_weight_sharpe_cap,
+            )
+
+        # Market-neutral orientation: demean the book across assets so it is
+        # dollar-neutral (long the top-ranked, short the bottom-ranked) instead of
+        # long-or-flat. Applied AFTER adaptive weighting so the demean is the final
+        # word on orientation and the long/short legs stay balanced; the downstream
+        # vol target only scales rows, preserving neutrality.
+        if self.config.market_neutral:
+            per_asset_position = apply_cross_sectional_neutralization(
+                per_asset_position,
+                max_gross_exposure=self.config.max_gross_exposure,
+                reverse=self.config.market_neutral_reverse,
             )
 
         # Portfolio-level vol target: after per-asset vol targeting + risk-parity

@@ -286,6 +286,50 @@ def risk_parity_scale(position_frame: pd.DataFrame, return_frame: pd.DataFrame, 
     return position_frame.mul(normalized, axis=0).fillna(0.0)
 
 
+def apply_cross_sectional_neutralization(
+    position_frame: pd.DataFrame,
+    max_gross_exposure: float,
+    reverse: bool = False,
+) -> pd.DataFrame:
+    """Turn a per-asset directional book into a dollar-neutral long/short book.
+
+    Each bar's positions are demeaned across assets (``pos - row_mean``) so the
+    row sum is zero: assets scoring above the cross-sectional average go long,
+    those below go short, in proportion to how far they sit from the mean. This
+    replaces the long-only clip — instead of throwing away every short (which
+    left the book directionally exposed and structurally long-biased in a bear
+    regime), it expresses the SAME ranking as a market-neutral spread.
+
+    After demeaning, the long and short legs are scaled together so total gross
+    (|long| + |short|) tracks ``max_gross_exposure`` while staying dollar
+    neutral (long gross == short gross by construction of the demean). A bar
+    with fewer than two active names, or all-equal scores, neutralizes to flat
+    — there is no cross-section to trade, which is the correct answer.
+
+    ``reverse=True`` flips the spread (long the bottom-ranked, short the
+    top-ranked) — a cross-sectional MEAN-REVERSION book rather than momentum.
+    Which sign wins is an empirical question settled by walk-forward, not here.
+
+    No look-ahead: this is a pure per-row transform of positions already formed
+    from lagged signals; it introduces no new time dependency.
+    """
+    if position_frame.empty or position_frame.shape[1] < 2:
+        return position_frame * 0.0 if not position_frame.empty else position_frame
+    positions = position_frame.to_numpy(dtype=float)
+    positions = np.nan_to_num(positions, nan=0.0)
+    # Demean each row -> dollar-neutral (row sum == 0).
+    demeaned = positions - positions.mean(axis=1, keepdims=True)
+    if reverse:
+        demeaned = -demeaned
+    # Per-row gross; scale each row so gross == max_gross_exposure (long gross
+    # == short gross since the row is demeaned). Rows with ~zero gross stay flat.
+    gross = np.abs(demeaned).sum(axis=1, keepdims=True)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        scaler = np.where(gross > 1e-12, max_gross_exposure / gross, 0.0)
+    neutral = demeaned * scaler
+    return pd.DataFrame(neutral, index=position_frame.index, columns=position_frame.columns).fillna(0.0)
+
+
 def apply_correlation_exposure_cap(
     position_frame: pd.DataFrame,
     return_frame: pd.DataFrame,
