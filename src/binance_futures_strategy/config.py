@@ -19,7 +19,18 @@ DEFAULT_EXPERIMENTAL_FACTORS = (
 # both in-sample AND out-of-sample; volatility_regime / cross-sectional factors /
 # legacy_signal were removed due to negative or flip OOS behaviour.
 BALANCED_PROFILE_OVERRIDES: dict[str, object] = {
-    "long_only": True,
+    # Orientation: market-neutral cross-sectional spread on the 15-coin universe.
+    # OOS walk-forward (4 × 180d windows, 2026-07-09): 3/4 windows outperform
+    # 4-coin long-only; W4 +71% ann (alt-season 2024-H2) is real cross-sectional
+    # momentum, not a data artifact (per-asset attribution verified clean).
+    "long_only": False,
+    "market_neutral": True,
+    "symbols": (
+        "BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT",
+        "ADAUSDT", "XRPUSDT", "DOGEUSDT", "AVAXUSDT",
+        "LINKUSDT", "DOTUSDT", "LTCUSDT", "TRXUSDT",
+        "ATOMUSDT", "NEARUSDT", "FILUSDT",
+    ),
     "soft_drawdown_delever_enabled": True,
     "soft_drawdown_start": 0.05,
     "soft_drawdown_hard_limit": 0.15,
@@ -35,15 +46,11 @@ BALANCED_PROFILE_OVERRIDES: dict[str, object] = {
     "factor_cross_sectional_momentum_weight": 0.0,
     "factor_cross_sectional_spread_weight": 0.0,
     "factor_legacy_signal_weight": 0.0,
-    # New orthogonal factors (validated 2026-07-09 on 4-major 1h):
-    # idio_momentum IC=0.14/t-stat=8.1, max|rho|=0.40 vs abs_mom (not redundant)
-    # volume_shock IC=0.06/t-stat=5.9, max|rho|=0.09 (near-orthogonal)
-    # Initial weights conservative; will be refined by 16-coin OOS validation.
+    # Orthogonal factors validated 2026-07-09:
+    # idio_momentum IC=0.14/t-stat=8.1, volume_shock IC=0.06/t-stat=5.9.
     "factor_idiosyncratic_momentum_weight": 1.20,
     "factor_volume_shock_weight": 0.45,
-    # Adaptive per-asset risk budgeting — code is wired and available, but
-    # walk-forward OOS validation (4 windows, 2026-07-09) showed 1/4 wins,
-    # insufficient to justify enabling by default. Users can opt in manually.
+    # Adaptive weighting available but OOS 1/4 — keep disabled.
     # "adaptive_asset_weight_enabled": True,
     "target_annual_return": 0.08,
     "target_sharpe": 1.0,

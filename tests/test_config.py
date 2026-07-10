@@ -34,12 +34,15 @@ def test_balanced_profile_applies_overrides():
     for field_name, expected in BALANCED_PROFILE_OVERRIDES.items():
         assert getattr(applied, field_name) == expected, field_name
 
-    # Spot-check the headline behavioural switches called out in the README.
-    assert applied.long_only is True
+    # Spot-check the headline behavioural switches.
+    assert applied.long_only is False        # balanced is now market-neutral, not long-only
+    assert applied.market_neutral is True    # OOS-validated 2026-07-09: 3/4 windows
     assert applied.soft_drawdown_delever_enabled is True
     assert applied.max_drawdown_limit == 0.15
     assert applied.factor_absolute_momentum_weight == 1.40
     assert applied.factor_legacy_signal_weight == 0.0
+    assert applied.factor_idiosyncratic_momentum_weight == 1.20
+    assert applied.factor_volume_shock_weight == 0.45
 
 
 def test_balanced_does_not_mutate_input():
@@ -56,7 +59,7 @@ def test_explicit_value_wins_over_preset():
     applied = apply_strategy_profile(config)
     assert applied.max_drawdown_limit == 0.10
     # ...but untouched fields still get the preset.
-    assert applied.long_only is True
+    assert applied.market_neutral is True
 
 
 def test_apply_is_idempotent():
@@ -73,4 +76,4 @@ def test_optimizer_style_replace_survives_reapply():
     swept = replace(base, target_annual_volatility=0.20)
     reapplied = apply_strategy_profile(swept)
     assert reapplied.target_annual_volatility == 0.20
-    assert reapplied.long_only is True
+    assert reapplied.market_neutral is True  # balanced is now market-neutral
