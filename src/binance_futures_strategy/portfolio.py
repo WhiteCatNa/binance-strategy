@@ -108,6 +108,51 @@ def apply_portfolio_volatility_target(
     return position_frame.mul(scaler, axis=0).fillna(0.0)
 
 
+def apply_adaptive_asset_weights(
+    position_frame: pd.DataFrame,
+    return_frame: pd.DataFrame,
+    maker_fee_bps: float,
+    taker_fee_bps: float,
+    slippage_bps: float,
+    window: int,
+    floor: float,
+    sharpe_cap: float,
+) -> pd.DataFrame:
+    """De-weight assets whose OWN recent net-of-cost performance is poor.
+
+    After risk-parity weighting the book is balanced by *volatility* but not by
+    *how well each asset's signal is actually working*. An asset trading the
+    wrong direction (negative gross pnl) or churning its edge away in costs drags
+    the portfolio even though its vol contribution looks fine. This layer scales
+    each asset by a multiplier in ``[floor, 1]`` derived from its trailing
+    risk-adjusted net-of-cost return: full size when the trailing per-bar Sharpe
+    is at/above ``sharpe_cap``, linearly down to ``floor`` at zero-or-negative.
+
+    No look-ahead: the per-asset net series is built from ``position.shift(1)``
+    (the position that actually earned bar t's return) and the resulting rolling
+    performance is itself shifted one bar, so bar t's scale depends only on
+    returns realized through t-1.
+    """
+    if position_frame.empty:
+        return position_frame
+    costs = estimate_transaction_costs(
+        position_frame,
+        maker_fee_bps=maker_fee_bps,
+        taker_fee_bps=taker_fee_bps,
+        slippage_bps=slippage_bps,
+    )
+    per_asset_net = position_frame.shift(1).fillna(0.0) * return_frame - costs
+    min_periods = max(2, window // 3)
+    roll_mean = per_asset_net.rolling(window, min_periods=min_periods).mean()
+    roll_std = per_asset_net.rolling(window, min_periods=min_periods).std(ddof=0)
+    trailing_sharpe = (roll_mean / roll_std.replace(0.0, np.nan)).fillna(0.0)
+    trailing_sharpe = trailing_sharpe.shift(1).fillna(0.0)
+    cap = sharpe_cap if sharpe_cap > 0 else 1e-9
+    ratio = (trailing_sharpe.clip(lower=0.0, upper=cap)) / cap
+    scale = (floor + (1.0 - floor) * ratio).clip(lower=floor, upper=1.0)
+    return position_frame.mul(scale).fillna(0.0)
+
+
 def gross_exposure_cap(position: pd.Series, max_gross_exposure: float) -> pd.Series:
     return position.clip(-max_gross_exposure, max_gross_exposure)
 

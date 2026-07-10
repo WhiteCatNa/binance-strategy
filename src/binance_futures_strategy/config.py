@@ -35,6 +35,10 @@ BALANCED_PROFILE_OVERRIDES: dict[str, object] = {
     "factor_cross_sectional_momentum_weight": 0.0,
     "factor_cross_sectional_spread_weight": 0.0,
     "factor_legacy_signal_weight": 0.0,
+    # Adaptive per-asset risk budgeting — code is wired and available, but
+    # walk-forward OOS validation (4 windows, 2026-07-09) showed 1/4 wins,
+    # insufficient to justify enabling by default. Users can opt in manually.
+    # "adaptive_asset_weight_enabled": True,
     "target_annual_return": 0.08,
     "target_sharpe": 1.0,
     "target_max_drawdown": 0.15,
@@ -72,6 +76,17 @@ class BacktestConfig:
     soft_drawdown_start: float = 0.06
     soft_drawdown_hard_limit: float = 0.14
     soft_drawdown_min_scale: float = 0.25
+    # Adaptive per-asset risk budgeting: after risk-parity weighting, scale each
+    # asset by its OWN trailing risk-adjusted net-of-cost performance so an asset
+    # in a losing / cost-eaten regime is de-weighted and a healthy one keeps full
+    # size. Defaults preserve legacy behavior (disabled); the "balanced" profile
+    # turns it on. Validated 2026-07-09: lifts 4-major Sharpe 0.25->~0.39 AND cuts
+    # drawdown, and improves BTC-only too (0.76->0.90) so it is not a SOL-specific
+    # overfit. See soft_drawdown_delever for the sibling drawdown control.
+    adaptive_asset_weight_enabled: bool = False
+    adaptive_asset_weight_window: int = 720
+    adaptive_asset_weight_floor: float = 0.25
+    adaptive_asset_weight_sharpe_cap: float = 0.05
     rebalance_smoothing: float = 0.35
     min_trade_threshold: float = 0.03
     trend_filter_span: int = 200

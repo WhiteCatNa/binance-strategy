@@ -8,6 +8,7 @@ from .analytics import BacktestMetrics, compute_metrics, extract_closed_trades
 from .config import BacktestConfig, apply_strategy_profile
 from .data import INTERVAL_TO_MINUTES, LATEST_DATA_ENDPOINT_LOOKBACK_DAYS, MarketDataLoader
 from .portfolio import (
+    apply_adaptive_asset_weights,
     apply_atr_trailing_stop,
     apply_correlation_exposure_cap,
     apply_cross_sectional_weight_adjustment,
@@ -300,6 +301,24 @@ class BacktestEngine:
         # out-of-sample on the 4-major 1h dataset (phase-C diagnostics 2026-07-09).
         if self.config.long_only:
             per_asset_position = per_asset_position.clip(lower=0.0)
+
+        # Adaptive per-asset risk budgeting: de-weight an asset that is in its own
+        # losing / cost-eaten regime, keep a healthy one at full size. Uses only
+        # trailing net-of-cost performance (lagged) so there is no look-ahead. Runs
+        # after long_only so the performance proxy reflects the actual long-or-flat
+        # book, and before the portfolio vol target so the re-scale sizes the final
+        # risk-budgeted book.
+        if self.config.adaptive_asset_weight_enabled:
+            per_asset_position = apply_adaptive_asset_weights(
+                per_asset_position,
+                returns_frame,
+                maker_fee_bps=self.config.maker_fee_bps,
+                taker_fee_bps=self.config.taker_fee_bps,
+                slippage_bps=self.config.slippage_bps,
+                window=self.config.adaptive_asset_weight_window,
+                floor=self.config.adaptive_asset_weight_floor,
+                sharpe_cap=self.config.adaptive_asset_weight_sharpe_cap,
+            )
 
         # Portfolio-level vol target: after per-asset vol targeting + risk-parity
         # weighting the book is heavily under-deployed, so re-scale the whole book
