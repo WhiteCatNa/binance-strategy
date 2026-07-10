@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Binance Futures Strategy Lab</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  <link rel="icon" href="{{ url_for('static', filename='favicon.ico') }}">
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+
+    <!-- Top bar -->
+    <header class="topbar">
+      <div class="topbar-brand">
+        <h1>Binance Futures Strategy Lab</h1>
+        <p>Multi-strategy research, walk-forward validation, and portfolio diagnostics.</p>
+      </div>
+      <div class="topbar-right">
+        <div class="status-pill" id="status-pill">Ready</div>
+        <div class="data-source-pill" id="data-source">No backtest run yet</div>
+      </div>
+    </header>
+
+    <!-- Main workspace -->
+    <div class="workspace">
+
+      <!-- LEFT SIDEBAR: controls -->
+      <aside class="sidebar">
+        <form id="controls-form" autocomplete="off">
+
+          <!-- Strategy profile -->
+          <div class="sidebar-section">
+            <h2>Strategy Profile</h2>
+            <div class="profile-radios">
+              <label class="profile-option">
+                <input type="radio" name="strategy_profile" value="balanced">
+                <span class="profile-body">
+                  <strong>Balanced</strong>
+                  <small>Long-only in uptrend, flat otherwise. Positive OOS Sharpe. Recommended.</small>
+                </span>
+              </label>
+              <label class="profile-option">
+                <input type="radio" name="strategy_profile" value="default">
+                <span class="profile-body">
+                  <strong>Default</strong>
+                  <small>Long + short, full factor stack. Strong in-sample baseline.</small>
+                </span>
+              </label>
+              <label class="profile-option">
+                <input type="radio" name="strategy_profile" value="experimental">
+                <span class="profile-body">
+                  <strong>Experimental</strong>
+                  <small>Adds extra factors for research. Sandbox — not production-ready.</small>
+                </span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Core settings -->
+          <details class="sidebar-section collapsible" open>
+            <summary><h2>Core</h2></summary>
+            <div class="field-grid">
+              <label class="field">
+                <span>Primary Symbol</span>
+                <input name="symbol" value="BTCUSDT">
+              </label>
+              <label class="field">
+                <span>Symbols (comma-sep)</span>
+                <input name="symbols" value="BTCUSDT,ETHUSDT,BNBUSDT,SOLUSDT">
+              </label>
+              <label class="field">
+                <span>Interval</span>
+                <input name="interval" value="1h">
+              </label>
+              <label class="field">
+                <span>Lookback Days</span>
+                <input name="lookback_days" type="number" value="1095">
+              </label>
+              <label class="field">
+                <span>Initial Capital</span>
+                <input name="initial_capital" type="number" value="100000">
+              </label>
+              <label class="field checkbox-field">
+                <input type="checkbox" name="long_only">
+                <span>Long-only mode</span>
+              </label>
+              <label class="field checkbox-field">
+                <input type="checkbox" name="refresh_data">
+                <span>Refresh Binance data</span>
+              </label>
+            </div>
+          </details>
+
+          <!-- Risk management -->
+          <details class="sidebar-section collapsible">
+            <summary><h2>Risk Management</h2></summary>
+            <div class="field-grid">
+              <label class="field">
+                <span>Max Leverage</span>
+                <input name="max_leverage" type="number" step="0.1" value="2">
+              </label>
+              <label class="field">
+                <span>Max Gross Exposure</span>
+                <input name="max_gross_exposure" type="number" step="0.1" value="1.5">
+              </label>
+              <label class="field">
+                <span>Target Annual Vol</span>
+                <input name="target_annual_volatility" type="number" step="0.01" value="0.12">
+              </label>
+              <label class="field">
+                <span>Max Drawdown Limit</span>
+                <input name="max_drawdown_limit" type="number" step="0.01" value="0.02">
+              </label>
+              <label class="field">
+                <span>Cooldown After DD Bars</span>
+                <input name="cooldown_after_drawdown_bars" type="number" value="48">
+              </label>
+              <label class="field">
+                <span>Rebalance Smoothing</span>
+                <input name="rebalance_smoothing" type="number" step="0.01" value="0.35">
+              </label>
+              <label class="field">
+                <span>Min Trade Threshold</span>
+                <input name="min_trade_threshold" type="number" step="0.01" value="0.03">
+              </label>
+              <label class="field">
+                <span>ATR Stop Window</span>
+                <input name="atr_stop_window" type="number" value="24">
+              </label>
+              <label class="field">
+                <span>ATR Stop Multiplier</span>
+                <input name="atr_stop_multiplier" type="number" step="0.1" value="2.4">
+              </label>
+              <label class="field">
+                <span>Trend Filter Span</span>
+                <input name="trend_filter_span" type="number" value="200">
+              </label>
+              <label class="field">
+                <span>High Vol Cutoff</span>
+                <input name="high_volatility_cutoff" type="number" step="0.01" value="0.55">
+              </label>
+            </div>
+          </details>
+
+          <!-- Fees -->
+          <details class="sidebar-section collapsible">
+            <summary><h2>Fees &amp; Costs</h2></summary>
+            <div class="field-grid">
+              <label class="field">
+                <span>Fee (bps)</span>
+                <input name="fee_bps" type="number" step="0.1" value="3">
+              </label>
+              <label class="field">
+                <span>Maker Fee (bps)</span>
+                <input name="maker_fee_bps" type="number" step="0.1" value="2">
+              </label>
+              <label class="field">
+                <span>Taker Fee (bps)</span>
+                <input name="taker_fee_bps" type="number" step="0.1" value="4">
+              </label>
+              <label class="field">
+                <span>Slippage (bps)</span>
+                <input name="slippage_bps" type="number" step="0.1" value="1">
+              </label>
+              <label class="field">
+                <span>Edge Cost Multiplier</span>
+                <input name="expected_edge_cost_multiplier" type="number" step="0.05" value="0.75">
+              </label>
+              <label class="field">
+                <span>Turnover Penalty</span>
+                <input name="turnover_penalty" type="number" step="0.01" value="0.15">
+              </label>
+            </div>
+          </details>
+
+          <!-- Factor weights -->
+          <details class="sidebar-section collapsible">
+            <summary><h2>Factor Weights</h2></summary>
+            <div class="field-grid">
+              <label class="field">
+                <span>SuperTrend Weight</span>
+                <input name="multifactor_supertrend_weight" type="number" step="0.01" value="0.30">
+              </label>
+              <label class="field">
+                <span>RSI Weight</span>
+                <input name="multifactor_rsi_weight" type="number" step="0.01" value="0.20">
+              </label>
+              <label class="field">
+                <span>MACD Weight</span>
+                <input name="multifactor_macd_weight" type="number" step="0.01" value="0.30">
+              </label>
+              <label class="field">
+                <span>Bollinger Weight</span>
+                <input name="multifactor_bollinger_weight" type="number" step="0.01" value="0.20">
+              </label>
+              <label class="field">
+                <span>Factor Threshold</span>
+                <input name="multifactor_threshold" type="number" step="0.01" value="0.15">
+              </label>
+              <label class="field">
+                <span>Trend Alignment Wt</span>
+                <input name="factor_trend_alignment_weight" type="number" step="0.05" value="0.75">
+              </label>
+              <label class="field">
+                <span>Volatility Regime Wt</span>
+                <input name="factor_volatility_regime_weight" type="number" step="0.05" value="0.25">
+              </label>
+              <label class="field">
+                <span>Funding Z-Score Wt</span>
+                <input name="factor_funding_zscore_weight" type="number" step="0.05" value="0.50">
+              </label>
+              <label class="field">
+                <span>Premium Z-Score Wt</span>
+                <input name="factor_premium_zscore_weight" type="number" step="0.05" value="0.45">
+              </label>
+              <label class="field">
+                <span>OI Divergence Wt</span>
+                <input name="factor_open_interest_divergence_weight" type="number" step="0.05" value="0.55">
+              </label>
+              <label class="field">
+                <span>Taker Flow Exhaust Wt</span>
+                <input name="factor_taker_flow_exhaustion_weight" type="number" step="0.05" value="0.45">
+              </label>
+              <label class="field">
+                <span>Legacy Signal Wt</span>
+                <input name="factor_legacy_signal_weight" type="number" step="0.05" value="1.50">
+              </label>
+            </div>
+          </details>
+
+          <!-- Regime weights -->
+          <details class="sidebar-section collapsible">
+            <summary><h2>Regime Weights</h2></summary>
+            <div class="field-grid">
+              <label class="field">
+                <span>Trend Regime Wt</span>
+                <input name="regime_trend_weight" type="number" step="0.1" value="1.0">
+              </label>
+              <label class="field">
+                <span>Range Regime Wt</span>
+                <input name="regime_range_weight" type="number" step="0.1" value="1.0">
+              </label>
+              <label class="field">
+                <span>High Vol Regime Wt</span>
+                <input name="regime_high_volatility_weight" type="number" step="0.1" value="1.0">
+              </label>
+              <label class="field">
+                <span>Crowded Carry Wt</span>
+                <input name="regime_crowded_carry_weight" type="number" step="0.1" value="1.0">
+              </label>
+              <label class="field">
+                <span>Regime Signal Threshold</span>
+                <input name="regime_signal_threshold" type="number" step="0.01" value="0.02">
+              </label>
+            </div>
+          </details>
+
+          <!-- Trade filters -->
+          <details class="sidebar-section collapsible">
+            <summary><h2>Trade Filters</h2></summary>
+            <div class="field-grid">
+              <label class="field">
+                <span>Low Confidence Threshold</span>
+                <input name="low_confidence_threshold" type="number" step="0.01" value="0.15">
+              </label>
+              <label class="field">
+                <span>Low Confidence Scale</span>
+                <input name="low_confidence_scale" type="number" step="0.01" value="0.75">
+              </label>
+              <label class="field">
+                <span>Min Holding Bars</span>
+                <input name="min_holding_bars" type="number" value="2">
+              </label>
+              <label class="field">
+                <span>Max Turnover Per Bar</span>
+                <input name="max_turnover_per_bar" type="number" step="0.01" value="0.60">
+              </label>
+              <label class="field">
+                <span>Loss Streak Limit</span>
+                <input name="loss_streak_limit" type="number" value="5">
+              </label>
+              <label class="field">
+                <span>Loss Streak Cooldown Bars</span>
+                <input name="loss_streak_cooldown_bars" type="number" value="6">
+              </label>
+            </div>
+          </details>
+
+          <!-- Targets -->
+          <details class="sidebar-section collapsible">
+            <summary><h2>Targets</h2></summary>
+            <div class="field-grid">
+              <label class="field">
+                <span>Target Annual Return</span>
+                <input name="target_annual_return" type="number" step="0.01" value="0.10">
+              </label>
+              <label class="field">
+                <span>Target Sharpe</span>
+                <input name="target_sharpe" type="number" step="0.1" value="3.0">
+              </label>
+              <label class="field">
+                <span>Target Max Drawdown</span>
+                <input name="target_max_drawdown" type="number" step="0.01" value="0.03">
+              </label>
+              <label class="field">
+                <span>Target Win Rate</span>
+                <input name="target_win_rate" type="number" step="0.01" value="0.65">
+              </label>
+            </div>
+          </details>
+
+          <!-- Experimental factors -->
+          <details class="sidebar-section collapsible" id="experimental-section">
+            <summary><h2>Experimental Factors</h2></summary>
+            <div id="experimental-factor-options" class="field-grid"></div>
+          </details>
+
+          <!-- Action buttons -->
+          <div class="sidebar-section">
+            <div class="button-group">
+              <button type="submit" id="run-backtest" class="btn btn-primary">Run Backtest</button>
+              <button type="button" id="run-validation" class="btn btn-secondary">Run Validation</button>
+              <button type="button" id="run-optimization" class="btn btn-secondary">Optimize</button>
+              <button type="button" id="compare-profiles" class="btn btn-secondary">Compare Profiles</button>
+            </div>
+          </div>
+
+        </form>
+      </aside>
+
+      <!-- RIGHT MAIN AREA -->
+      <main class="main-area">
+
+        <!-- Metric cards -->
+        <div class="metric-grid" id="metric-grid">
+          <div class="metric-card" id="card-annual-return"><span class="card-val">--</span><span class="card-label">Annual Return</span></div>
+          <div class="metric-card" id="card-sharpe"><span class="card-val">--</span><span class="card-label">Sharpe Ratio</span></div>
+          <div class="metric-card" id="card-max-drawdown"><span class="card-val">--</span><span class="card-label">Max Drawdown</span></div>
+          <div class="metric-card" id="card-win-rate"><span class="card-val">--</span><span class="card-label">Win Rate</span></div>
+          <div class="metric-card" id="card-trade-count"><span class="card-val">--</span><span class="card-label">Trade Count</span></div>
+          <div class="metric-card" id="card-avg-win"><span class="card-val">--</span><span class="card-label">Avg Win</span></div>
+          <div class="metric-card" id="card-avg-loss"><span class="card-val">--</span><span class="card-label">Avg Loss</span></div>
+          <div class="metric-card" id="card-avg-hold"><span class="card-val">--</span><span class="card-label">Avg Hold Bars</span></div>
+        </div>
+
+        <!-- Equity curve chart -->
+        <div class="chart-card">
+          <div class="chart-card-header">
+            <h2>Portfolio Equity</h2>
+            <div class="chart-controls">
+              <button type="button" class="btn btn-xs" id="equity-log-toggle">Log Scale</button>
+            </div>
+          </div>
+          <div id="equity-chart" class="echarts-container"></div>
+        </div>
+
+        <!-- Drawdown chart -->
+        <div class="chart-card">
+          <div class="chart-card-header">
+            <h2>Drawdown</h2>
+          </div>
+          <div id="drawdown-chart" class="echarts-container echarts-sm"></div>
+        </div>
+
+        <!-- Rolling Sharpe + Vol -->
+        <div class="chart-card">
+          <div class="chart-card-header">
+            <h2>Rolling Sharpe &amp; Volatility (90-day)</h2>
+          </div>
+          <div id="rolling-chart" class="echarts-container echarts-sm"></div>
+        </div>
+
+        <!-- Exposure + Turnover -->
+        <div class="chart-card">
+          <div class="chart-card-header">
+            <h2>Portfolio Exposure &amp; Turnover</h2>
+          </div>
+          <div id="exposure-chart" class="echarts-container echarts-sm"></div>
+        </div>
+
+        <!-- Factor heatmap + Trade PnL scatter in 2 columns -->
+        <div class="two-col">
+          <div class="chart-card">
+            <div class="chart-card-header">
+              <h2>Factor Score Heatmap (last 24h)</h2>
+            </div>
+            <div id="factor-heatmap" class="echarts-container echarts-sm"></div>
+          </div>
+          <div class="chart-card">
+            <div class="chart-card-header">
+              <h2>Trade PnL Scatter (last 200)</h2>
+            </div>
+            <div id="pnl-scatter" class="echarts-container echarts-sm"></div>
+          </div>
+        </div>
+
+        <!-- Trade log table -->
+        <div class="panel" id="panel-tradelog">
+          <div class="panel-header">
+            <h2>Trade Log</h2>
+            <span class="trade-count-badge" id="trade-count-badge"></span>
+          </div>
+          <div class="table-scroll" id="trade-log-output">
+            <p class="muted-msg">Run a backtest to see completed trades.</p>
+          </div>
+          <div id="trade-log-pagination" class="pagination-row"></div>
+        </div>
+
+        <!-- Per-symbol exposure + validation (side by side) -->
+        <div class="two-col">
+          <div class="panel">
+            <div class="panel-header"><h2>Per-Symbol Exposure</h2></div>
+            <div id="symbol-cards" class="symbol-cards">
+              <p class="muted-msg">Run a backtest to see symbol positions.</p>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-header"><h2>Validation Summary</h2></div>
+            <div id="validation-output" class="result-surface">
+              <p class="muted-msg">Run validation to inspect walk-forward and stress results.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Factor matrix + attribution -->
+        <div class="two-col">
+          <div class="panel">
+            <div class="panel-header"><h2>Factor Matrix</h2></div>
+            <div id="factor-matrix-output" class="result-surface">
+              <p class="muted-msg">Run a backtest to inspect the multi-factor score matrix.</p>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-header"><h2>Factor Attribution</h2></div>
+            <div id="factor-attribution-output" class="result-surface">
+              <p class="muted-msg">Run a backtest to inspect factor contribution diagnostics.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Optimization -->
+        <div class="panel">
+          <div class="panel-header"><h2>Optimization Top Results</h2></div>
+          <div id="optimization-output" class="result-surface">
+            <p class="muted-msg">Run optimization to search for stronger parameter combinations.</p>
+          </div>
+        </div>
+
+        <!-- Profile comparison -->
+        <div class="panel">
+          <div class="panel-header"><h2>Profile Comparison</h2></div>
+          <div id="profile-comparison-output" class="result-surface">
+            <p class="muted-msg">Compare default and experimental profiles.</p>
+          </div>
+        </div>
+
+        <!-- Ablation -->
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Experimental Ablation</h2>
+            <button type="button" id="run-ablation" class="btn btn-secondary btn-sm">Run Ablation</button>
+          </div>
+          <div id="ablation-output" class="result-surface">
+            <p class="muted-msg">Run an ablation sweep to see which factors help or hurt the baseline.</p>
+          </div>
+        </div>
+
+        <!-- Research summary -->
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Research Summary</h2>
+            <button type="button" id="run-research-summary" class="btn btn-secondary btn-sm">Generate Summary</button>
+          </div>
+          <div id="research-summary-output" class="result-surface">
+            <p class="muted-msg">Generate a plain-language summary of whether the current profile meets the target.</p>
+          </div>
+        </div>
+
+        <!-- Promotion readiness -->
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Promotion Readiness</h2>
+            <button type="button" id="run-promotion-readiness" class="btn btn-secondary btn-sm">Check Readiness</button>
+          </div>
+          <div id="promotion-readiness-output" class="result-surface">
+            <p class="muted-msg">Review saved summary, OOS, stress, and validation gates before promoting a profile.</p>
+          </div>
+        </div>
+
+        <!-- Data provenance -->
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Data Provenance</h2>
+            <button type="button" id="run-data-provenance" class="btn btn-secondary btn-sm">Scan Provenance</button>
+          </div>
+          <div id="data-provenance-output" class="result-surface">
+            <p class="muted-msg">Scan local cache metadata to identify evidence gaps.</p>
+          </div>
+        </div>
+
+        <!-- Saved artifacts -->
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Saved Artifacts</h2>
+            <button type="button" id="refresh-artifacts" class="btn btn-secondary btn-sm">Refresh</button>
+          </div>
+          <div id="artifacts-output" class="result-surface">
+            <p class="muted-msg">Generated reports and summaries will appear here.</p>
+          </div>
+        </div>
+
+        <!-- Delivery audit -->
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Delivery Audit</h2>
+            <button type="button" id="run-delivery-audit" class="btn btn-secondary btn-sm">Run Audit</button>
+          </div>
+          <div id="delivery-audit-output" class="result-surface">
+            <p class="muted-msg">Requirement-by-requirement delivery status will appear here.</p>
+          </div>
+        </div>
+
+      </main>
+    </div>
+  </div>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "binance-futures-multistrat"
+version = "0.1.0"
+description = "Robust Binance USDT-M futures multi-strategy research and backtesting framework"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy>=1.24",
+  "pandas>=2.0",
+  "requests>=2.31",
+  "flask>=3.0",
+  "optuna>=3.6",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+]
+
+[project.scripts]
+binance-futures-cli = "binance_futures_strategy.cli:main"
+binance-futures-web = "binance_futures_strategy.webapp:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
