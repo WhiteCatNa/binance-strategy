@@ -35,6 +35,12 @@ BALANCED_PROFILE_OVERRIDES: dict[str, object] = {
     "factor_cross_sectional_momentum_weight": 0.0,
     "factor_cross_sectional_spread_weight": 0.0,
     "factor_legacy_signal_weight": 0.0,
+    # New orthogonal factors (validated 2026-07-09 on 4-major 1h):
+    # idio_momentum IC=0.14/t-stat=8.1, max|rho|=0.40 vs abs_mom (not redundant)
+    # volume_shock IC=0.06/t-stat=5.9, max|rho|=0.09 (near-orthogonal)
+    # Initial weights conservative; will be refined by 16-coin OOS validation.
+    "factor_idiosyncratic_momentum_weight": 1.20,
+    "factor_volume_shock_weight": 0.45,
     # Adaptive per-asset risk budgeting — code is wired and available, but
     # walk-forward OOS validation (4 windows, 2026-07-09) showed 1/4 wins,
     # insufficient to justify enabling by default. Users can opt in manually.
@@ -109,6 +115,8 @@ class BacktestConfig:
     factor_kline_volume_pattern_weight: float = 0.0
     factor_cross_sectional_momentum_weight: float = 0.0
     factor_cross_sectional_spread_weight: float = 0.0
+    factor_idiosyncratic_momentum_weight: float = 0.0
+    factor_volume_shock_weight: float = 0.0
     factor_legacy_signal_weight: float = 1.50
     regime_trend_weight: float = 1.0
     regime_range_weight: float = 1.0

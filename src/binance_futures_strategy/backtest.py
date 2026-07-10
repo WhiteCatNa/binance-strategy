@@ -181,6 +181,8 @@ class BacktestEngine:
                     "kline_volume_pattern": self.config.factor_kline_volume_pattern_weight,
                     "cross_sectional_momentum": self.config.factor_cross_sectional_momentum_weight,
                     "cross_sectional_spread": self.config.factor_cross_sectional_spread_weight,
+                    "idiosyncratic_momentum": self.config.factor_idiosyncratic_momentum_weight,
+                    "volume_shock": self.config.factor_volume_shock_weight,
                     "legacy_signal": self.config.factor_legacy_signal_weight,
                 },
                 regime_weights=self._regime_weights(),
