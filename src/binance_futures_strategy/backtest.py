@@ -8,8 +8,10 @@ from .analytics import BacktestMetrics, compute_metrics, extract_closed_trades
 from .config import BacktestConfig, apply_strategy_profile
 from .data import INTERVAL_TO_MINUTES, LATEST_DATA_ENDPOINT_LOOKBACK_DAYS, MarketDataLoader
 from .portfolio import (
+    apply_adaptive_asset_weights,
     apply_atr_trailing_stop,
     apply_correlation_exposure_cap,
+    apply_cross_sectional_neutralization,
     apply_cross_sectional_weight_adjustment,
     apply_drawdown_guard,
     apply_entry_session_filter,
@@ -179,6 +181,8 @@ class BacktestEngine:
                     "kline_volume_pattern": self.config.factor_kline_volume_pattern_weight,
                     "cross_sectional_momentum": self.config.factor_cross_sectional_momentum_weight,
                     "cross_sectional_spread": self.config.factor_cross_sectional_spread_weight,
+                    "idiosyncratic_momentum": self.config.factor_idiosyncratic_momentum_weight,
+                    "volume_shock": self.config.factor_volume_shock_weight,
                     "legacy_signal": self.config.factor_legacy_signal_weight,
                 },
                 regime_weights=self._regime_weights(),
@@ -295,11 +299,41 @@ class BacktestEngine:
                 )
             )
 
-        # Long-only gate: clip all shorts to flat (long-or-flat orientation).
-        # Validated as the only approach with positive Sharpe both in-sample and
-        # out-of-sample on the 4-major 1h dataset (phase-C diagnostics 2026-07-09).
-        if self.config.long_only:
+        # Orientation gate. market_neutral takes precedence and is applied later
+        # (after adaptive weighting) as the final orientation step so the book is
+        # guaranteed dollar-neutral. long_only clips shorts to flat here.
+        if self.config.long_only and not self.config.market_neutral:
             per_asset_position = per_asset_position.clip(lower=0.0)
+
+        # Adaptive per-asset risk budgeting: de-weight an asset that is in its own
+        # losing / cost-eaten regime, keep a healthy one at full size. Uses only
+        # trailing net-of-cost performance (lagged) so there is no look-ahead. Runs
+        # after long_only so the performance proxy reflects the actual long-or-flat
+        # book, and before the portfolio vol target so the re-scale sizes the final
+        # risk-budgeted book.
+        if self.config.adaptive_asset_weight_enabled:
+            per_asset_position = apply_adaptive_asset_weights(
+                per_asset_position,
+                returns_frame,
+                maker_fee_bps=self.config.maker_fee_bps,
+                taker_fee_bps=self.config.taker_fee_bps,
+                slippage_bps=self.config.slippage_bps,
+                window=self.config.adaptive_asset_weight_window,
+                floor=self.config.adaptive_asset_weight_floor,
+                sharpe_cap=self.config.adaptive_asset_weight_sharpe_cap,
+            )
+
+        # Market-neutral orientation: demean the book across assets so it is
+        # dollar-neutral (long the top-ranked, short the bottom-ranked) instead of
+        # long-or-flat. Applied AFTER adaptive weighting so the demean is the final
+        # word on orientation and the long/short legs stay balanced; the downstream
+        # vol target only scales rows, preserving neutrality.
+        if self.config.market_neutral:
+            per_asset_position = apply_cross_sectional_neutralization(
+                per_asset_position,
+                max_gross_exposure=self.config.max_gross_exposure,
+                reverse=self.config.market_neutral_reverse,
+            )
 
         # Portfolio-level vol target: after per-asset vol targeting + risk-parity
         # weighting the book is heavily under-deployed, so re-scale the whole book

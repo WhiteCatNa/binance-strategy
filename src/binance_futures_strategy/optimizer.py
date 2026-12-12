@@ -42,6 +42,8 @@ _SIGNAL_LAYER_FIELDS = (
     "factor_kline_volume_pattern_weight",
     "factor_cross_sectional_momentum_weight",
     "factor_cross_sectional_spread_weight",
+    "factor_idiosyncratic_momentum_weight",
+    "factor_volume_shock_weight",
     "factor_legacy_signal_weight",
     "regime_trend_weight",
     "regime_range_weight",

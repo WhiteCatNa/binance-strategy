@@ -234,3 +234,84 @@ def test_cross_sectional_factor_library_does_not_react_to_future_tail_change() -
     changed_tables = CrossSectionalFactorLibrary().compute_frame_by_symbol(changed)
     for symbol in closes.columns:
         assert base_tables[symbol].iloc[:-1].equals(changed_tables[symbol].iloc[:-1])
+
+
+# ── volume_shock ─────────────────────────────────────────────────────────────
+
+def test_volume_shock_in_single_asset_factor_names() -> None:
+    """volume_shock must be in SINGLE_ASSET_FACTOR_NAMES so the bounds check covers it."""
+    from binance_futures_strategy.factors import SINGLE_ASSET_FACTOR_NAMES
+    assert "volume_shock" in SINGLE_ASSET_FACTOR_NAMES
+
+
+def test_volume_shock_score_bounded() -> None:
+    table = FactorLibrary().compute_frame(sample_factor_frame(), annualization=365 * 24)
+    assert table["volume_shock_score"].between(-1.0, 1.0).all()
+    assert table["volume_shock_confidence"].between(0.0, 1.0).all()
+
+
+def test_volume_shock_neutral_when_no_volume() -> None:
+    """If volume is zero/absent the factor must return a flat (0) score."""
+    frame = sample_factor_frame()
+    frame["volume"] = 0.0
+    table = FactorLibrary().compute_frame(frame, annualization=365 * 24)
+    assert table["volume_shock_score"].eq(0.0).all()
+
+
+def test_volume_shock_no_look_ahead() -> None:
+    """Spike on last bar must not affect earlier bars."""
+    frame = sample_factor_frame(200)
+    spiked = frame.copy()
+    spiked["volume"] = spiked["volume"] * 50.0  # inflate last bar volume
+    spiked.iloc[:-1, spiked.columns.get_loc("volume")] = frame["volume"].iloc[:-1]
+    base = FactorLibrary().compute_frame(frame, annualization=365 * 24)
+    changed = FactorLibrary().compute_frame(spiked, annualization=365 * 24)
+    # All rows except the last must be identical.
+    assert base["volume_shock_score"].iloc[:-1].equals(changed["volume_shock_score"].iloc[:-1])
+
+
+# ── idiosyncratic_momentum ────────────────────────────────────────────────────
+
+def test_idiosyncratic_momentum_bounded() -> None:
+    """Output must be in [-1,1] and confidence in [0,1]."""
+    idx = pd.date_range("2024-01-01", periods=400, freq="h", tz="UTC")
+    rng = np.random.default_rng(0)
+    closes = pd.DataFrame(
+        {
+            "BTCUSDT": np.cumprod(1 + rng.normal(0.001, 0.02, 400)),
+            "ETHUSDT": np.cumprod(1 + rng.normal(0.0005, 0.025, 400)),
+            "BNBUSDT": np.cumprod(1 + rng.normal(0.0008, 0.022, 400)),
+        },
+        index=idx,
+    )
+    tables = CrossSectionalFactorLibrary().compute_frame_by_symbol(closes)
+    for sym, t in tables.items():
+        assert t["idiosyncratic_momentum_score"].between(-1.0, 1.0).all(), sym
+        assert t["idiosyncratic_momentum_confidence"].between(0.0, 1.0).all(), sym
+
+
+def test_idiosyncratic_momentum_single_symbol_is_neutral() -> None:
+    """Single-symbol has no cross-section — must be flat."""
+    idx = pd.date_range("2024-01-01", periods=300, freq="h", tz="UTC")
+    closes = pd.DataFrame({"BTCUSDT": np.arange(1, 301, dtype=float)}, index=idx)
+    tables = CrossSectionalFactorLibrary().compute_frame_by_symbol(closes)
+    assert tables["BTCUSDT"]["idiosyncratic_momentum_score"].eq(0.0).all()
+
+
+def test_idiosyncratic_momentum_no_look_ahead() -> None:
+    """Shock on last bar must not affect earlier bars."""
+    idx = pd.date_range("2024-01-01", periods=300, freq="h", tz="UTC")
+    rng = np.random.default_rng(1)
+    base_c = {
+        "BTCUSDT": np.cumprod(1 + rng.normal(0.001, 0.02, 300)),
+        "ETHUSDT": np.cumprod(1 + rng.normal(0.0, 0.02, 300)),
+    }
+    base_closes = pd.DataFrame(base_c, index=idx)
+    shocked = base_closes.copy()
+    shocked.iloc[-1, shocked.columns.get_loc("BTCUSDT")] *= 10.0
+    base_tables = CrossSectionalFactorLibrary().compute_frame_by_symbol(base_closes)
+    shock_tables = CrossSectionalFactorLibrary().compute_frame_by_symbol(shocked)
+    for sym in base_closes.columns:
+        assert base_tables[sym]["idiosyncratic_momentum_score"].iloc[:-1].equals(
+            shock_tables[sym]["idiosyncratic_momentum_score"].iloc[:-1]
+        ), f"look-ahead in {sym}"

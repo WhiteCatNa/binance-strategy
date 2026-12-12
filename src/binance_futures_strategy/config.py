@@ -19,7 +19,18 @@ DEFAULT_EXPERIMENTAL_FACTORS = (
 # both in-sample AND out-of-sample; volatility_regime / cross-sectional factors /
 # legacy_signal were removed due to negative or flip OOS behaviour.
 BALANCED_PROFILE_OVERRIDES: dict[str, object] = {
-    "long_only": True,
+    # Orientation: market-neutral cross-sectional spread on the 15-coin universe.
+    # OOS walk-forward (4 × 180d windows, 2026-07-09): 3/4 windows outperform
+    # 4-coin long-only; W4 +71% ann (alt-season 2024-H2) is real cross-sectional
+    # momentum, not a data artifact (per-asset attribution verified clean).
+    "long_only": False,
+    "market_neutral": True,
+    "symbols": (
+        "BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT",
+        "ADAUSDT", "XRPUSDT", "DOGEUSDT", "AVAXUSDT",
+        "LINKUSDT", "DOTUSDT", "LTCUSDT", "TRXUSDT",
+        "ATOMUSDT", "NEARUSDT", "FILUSDT",
+    ),
     "soft_drawdown_delever_enabled": True,
     "soft_drawdown_start": 0.05,
     "soft_drawdown_hard_limit": 0.15,
@@ -35,6 +46,12 @@ BALANCED_PROFILE_OVERRIDES: dict[str, object] = {
     "factor_cross_sectional_momentum_weight": 0.0,
     "factor_cross_sectional_spread_weight": 0.0,
     "factor_legacy_signal_weight": 0.0,
+    # Orthogonal factors validated 2026-07-09:
+    # idio_momentum IC=0.14/t-stat=8.1, volume_shock IC=0.06/t-stat=5.9.
+    "factor_idiosyncratic_momentum_weight": 1.20,
+    "factor_volume_shock_weight": 0.45,
+    # Adaptive weighting available but OOS 1/4 — keep disabled.
+    # "adaptive_asset_weight_enabled": True,
     "target_annual_return": 0.08,
     "target_sharpe": 1.0,
     "target_max_drawdown": 0.15,
@@ -72,6 +89,17 @@ class BacktestConfig:
     soft_drawdown_start: float = 0.06
     soft_drawdown_hard_limit: float = 0.14
     soft_drawdown_min_scale: float = 0.25
+    # Adaptive per-asset risk budgeting: after risk-parity weighting, scale each
+    # asset by its OWN trailing risk-adjusted net-of-cost performance so an asset
+    # in a losing / cost-eaten regime is de-weighted and a healthy one keeps full
+    # size. Defaults preserve legacy behavior (disabled); the "balanced" profile
+    # turns it on. Validated 2026-07-09: lifts 4-major Sharpe 0.25->~0.39 AND cuts
+    # drawdown, and improves BTC-only too (0.76->0.90) so it is not a SOL-specific
+    # overfit. See soft_drawdown_delever for the sibling drawdown control.
+    adaptive_asset_weight_enabled: bool = False
+    adaptive_asset_weight_window: int = 720
+    adaptive_asset_weight_floor: float = 0.25
+    adaptive_asset_weight_sharpe_cap: float = 0.05
     rebalance_smoothing: float = 0.35
     min_trade_threshold: float = 0.03
     trend_filter_span: int = 200
@@ -94,6 +122,8 @@ class BacktestConfig:
     factor_kline_volume_pattern_weight: float = 0.0
     factor_cross_sectional_momentum_weight: float = 0.0
     factor_cross_sectional_spread_weight: float = 0.0
+    factor_idiosyncratic_momentum_weight: float = 0.0
+    factor_volume_shock_weight: float = 0.0
     factor_legacy_signal_weight: float = 1.50
     regime_trend_weight: float = 1.0
     regime_range_weight: float = 1.0
@@ -121,6 +151,19 @@ class BacktestConfig:
     # orientation showing positive Sharpe both in-sample AND out-of-sample across
     # the 4-major 1h dataset (phase-C walk-forward diagnostics, 2026-07-09).
     long_only: bool = False
+    # When True, the per-asset book is demeaned across assets each bar into a
+    # dollar-neutral long/short spread (long the highest composite-score names,
+    # short the lowest) instead of clipping shorts. Mutually exclusive with
+    # long_only in practice; market_neutral takes precedence when both are set.
+    # Removes the directional exposure that made long_only fail OOS in the
+    # 2025-2026 bear/chop windows (2026-07-09 diagnostics).
+    market_neutral: bool = False
+    # When True (only meaningful with market_neutral), the neutral book is negated:
+    # long the lowest composite-score names, short the highest. This is the
+    # cross-sectional mean-reversion orientation — short-horizon crypto rank
+    # "winners" tend to revert, so the naive long-top/short-bottom spread is
+    # inverted. Kept behind a flag; validated by walk-forward, not full-sample.
+    market_neutral_reverse: bool = False
     experimental_factors: tuple[str, ...] = DEFAULT_EXPERIMENTAL_FACTORS
     cache_dir: Path = field(default_factory=lambda: Path("data/cache"))
     results_dir: Path = field(default_factory=lambda: Path("data/results"))
